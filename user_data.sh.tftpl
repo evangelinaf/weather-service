@@ -1,12 +1,10 @@
 #!/bin/bash
 set -euxo pipefail
 
-# Amazon Linux 2023 ships neither nginx nor cron by default.
-dnf install -y nginx cronie
+# Amazon Linux 2023 doesn't ship nginx by default.
+# (No cron anymore — there's no file to refresh; nginx fetches wttr.in per request.)
+dnf install -y nginx
 
-# --- Simple nginx config: serve the weather file as plain text on port 80. ---
-# We replace the whole nginx.conf so there is no stock "default_server" to clash
-# with, and the config stays small and easy to read.
 cat > /etc/nginx/nginx.conf <<'EOF'
 user nginx;
 worker_processes auto;
@@ -21,31 +19,22 @@ http {
     server {
         listen 80 default_server;
         server_name _;
-        charset utf-8;
-        root /usr/share/nginx/html;
 
-        location / {
+        # Local health check: returns 200 without touching wttr.in, so the ALB
+        # health check does not hammer the upstream.
+        location = /health {
             default_type text/plain;
-            try_files /index.html =404;
+            return 200 "ok\n";
+        }
+
+        # Everything else proxies live to wttr.in.
+        location / {
+            proxy_pass https://wttr.in/${weather_location}?T;
+            proxy_ssl_server_name on;            # send SNI (or the TLS handshake fails)
+            proxy_set_header Host wttr.in;       # route correctly on their CDN
         }
     }
 }
 EOF
 
-# --- Refresh script: pull the current weather into the web root. ---
-cat > /usr/local/bin/refresh-weather.sh <<'EOF'
-#!/bin/bash
-curl -s "https://wttr.in/${weather_location}?T" -o /usr/share/nginx/html/index.html \
-  || echo "${weather_location} weather temporarily unavailable" > /usr/share/nginx/html/index.html
-EOF
-chmod +x /usr/local/bin/refresh-weather.sh
-
-# Fetch once now so the service is ready as soon as nginx starts
-/usr/local/bin/refresh-weather.sh
-
-# Refresh every 10 minutes via cron
-echo "*/10 * * * * root /usr/local/bin/refresh-weather.sh" > /etc/cron.d/weather
-chmod 644 /etc/cron.d/weather
-
-systemctl enable --now crond
 systemctl enable --now nginx

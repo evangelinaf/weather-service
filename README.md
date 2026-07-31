@@ -18,7 +18,7 @@ weather sourced from `wttr.in/Helsinki`.
 | Resource | Purpose |
 |---|---|
 | `aws_lb` | Internet-facing entry point, spread across the default VPC's public subnets |
-| `aws_lb_target_group` + `aws_lb_listener` | Forwards HTTP :80 to the instance; health check on `/` |
+| `aws_lb_target_group` + `aws_lb_listener` | Forwards HTTP :80 to the instance; health check on `/health` |
 | `aws_instance` | Amazon Linux 2023, runs the weather service on :80 |
 | `aws_security_group.alb` | Allows HTTP :80 from the internet |
 | `aws_security_group.ec2` | Allows HTTP :80 **only from the ALB security group** |
@@ -36,12 +36,11 @@ Design choices:
 
 ### How the EC2 instance retrieves the data
 
-The instance's `user_data` script (`user_data.sh.tftpl`) installs nginx and cron,
-writes a small nginx config, and drops a refresh script that fetches
-`https://wttr.in/Helsinki` into the web root (`/usr/share/nginx/html/index.html`).
-The script runs once at boot and a cron job re-runs it every 10 minutes to keep the
-weather current. nginx serves the file on port 80, so the ALB health check on `/`
-just reads a static file and does not depend on wttr.in per request.
+The instance's `user_data` script (`user_data.sh.tftpl`) installs nginx and writes a
+small config that reverse-proxies requests straight to `https://wttr.in/<location>`.
+A `curl` client receives plain text; a browser receives wttr.in's HTML page.
+The ALB health check targets a separate local `/health` endpoint that returns `200` 
+without calling wttr.in, so the health check does not depend on the upstream.
 
 ## Prerequisites
 
