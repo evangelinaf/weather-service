@@ -116,8 +116,7 @@ resource "aws_instance" "web" {
   iam_instance_profile        = aws_iam_instance_profile.ec2.name
   associate_public_ip_address = true
 
-  # Installs nginx, writes a simple config, and refreshes the weather every
-  # 10 min via cron. See user_data.sh.tftpl.
+  # Installs nginx, writes a simple config, See user_data.sh.tftpl.
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
     weather_location = var.weather_location
   })
